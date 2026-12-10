@@ -1,0 +1,1 @@
+/Users/luytran/W/native-klinecharts/packages/trading/native/apple/uniffi/nencharts_tradingFFI.h
