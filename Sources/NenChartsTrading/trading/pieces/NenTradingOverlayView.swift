@@ -16,8 +16,11 @@ struct NenTradingOverlayView: View {
             if pieces.contains(.pineInputs) {
                 NenPineInputs(chart: chart)
             }
+            if pieces.contains(.strategyTester) {
+                NenStrategyDialogs(chart: chart)
+            }
             if pieces.contains(.scriptEditor) {
-                NenScriptEditor(chart: chart)
+                NenScriptEditor(chart: chart, isStrategyInTester: pieces.contains(.strategyTester))
             }
         }
     }

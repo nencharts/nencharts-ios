@@ -48,13 +48,16 @@ struct NenSelectControl: View {
             get: { pickedIndex },
             set: { index in
                 guard options.indices.contains(index) else { return }
-                act(Self.actValue(options[index].value))
+                act(options[index].value.actValue)
             }
         )
     }
+}
 
-    private static func actValue(_ value: NenControlValue?) -> Any {
-        switch value {
+extension Optional where Wrapped == NenControlValue {
+    /// The value a select sends to `act`: the text, number or flag, or `NSNull` for no value.
+    public var actValue: Any {
+        switch self {
         case .text(let text): return text
         case .number(let number): return number
         case .flag(let flag): return flag

@@ -712,7 +712,12 @@ public protocol RunsHostProtocol: AnyObject, Sendable {
     func cancelShown() throws 
     
     /**
-     * Stops the run `id` and removes it with its chart layers.
+     * Adds the run the JSON options describe as it ended on the page that saved it, without computing it: its `run` id, `strategy`, `savedAtMs`, `status`, `error`, `errorCode`, `inputs` and `result` (the report and series). The book ignores a run it already holds.
+     */
+    func loadRun(optionsJson: String) throws 
+    
+    /**
+     * Stops the run `id` and removes it.
      */
     func remove(id: String) throws 
     
@@ -720,6 +725,11 @@ public protocol RunsHostProtocol: AnyObject, Sendable {
      * Selects the run `id` and shows it.
      */
     func select(id: String) throws 
+    
+    /**
+     * Makes the strategy named in the JSON options (`name`, and `calcParams` for its inputs) the chart's one strategy and returns its indicator id.
+     */
+    func showStrategy(optionsJson: String) throws  -> String
     
     /**
      * Shows the sweep results; does nothing without a sweep.
@@ -841,7 +851,18 @@ open func cancelShown()throws   {try rustCallWithError(FfiConverterTypeTradingEr
 }
     
     /**
-     * Stops the run `id` and removes it with its chart layers.
+     * Adds the run the JSON options describe as it ended on the page that saved it, without computing it: its `run` id, `strategy`, `savedAtMs`, `status`, `error`, `errorCode`, `inputs` and `result` (the report and series). The book ignores a run it already holds.
+     */
+open func loadRun(optionsJson: String)throws   {try rustCallWithError(FfiConverterTypeTradingError_lift) {
+    uniffi_nencharts_trading_fn_method_runshost_load_run(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(optionsJson),$0
+    )
+}
+}
+    
+    /**
+     * Stops the run `id` and removes it.
      */
 open func remove(id: String)throws   {try rustCallWithError(FfiConverterTypeTradingError_lift) {
     uniffi_nencharts_trading_fn_method_runshost_remove(
@@ -860,6 +881,18 @@ open func select(id: String)throws   {try rustCallWithError(FfiConverterTypeTrad
         FfiConverterString.lower(id),$0
     )
 }
+}
+    
+    /**
+     * Makes the strategy named in the JSON options (`name`, and `calcParams` for its inputs) the chart's one strategy and returns its indicator id.
+     */
+open func showStrategy(optionsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeTradingError_lift) {
+    uniffi_nencharts_trading_fn_method_runshost_show_strategy(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(optionsJson),$0
+    )
+})
 }
     
     /**
@@ -1114,10 +1147,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_nencharts_trading_checksum_method_runshost_cancel_shown() != 14892) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nencharts_trading_checksum_method_runshost_remove() != 47105) {
+    if (uniffi_nencharts_trading_checksum_method_runshost_load_run() != 21068) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_nencharts_trading_checksum_method_runshost_remove() != 28646) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_nencharts_trading_checksum_method_runshost_select() != 28064) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_nencharts_trading_checksum_method_runshost_show_strategy() != 56339) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_nencharts_trading_checksum_method_runshost_show_sweep() != 36911) {

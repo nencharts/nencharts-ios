@@ -26,13 +26,15 @@ public struct NenResultsPanel: View {
 struct NenResultsPanelContent: View {
     let model: NenResultsPanelModel
     let send: (NenResultsPanelAction) -> Void
+    var shownTabs: Set<String>?
     @Environment(\.nenTheme) private var theme
-
-    private var dialogSpec: NenSpec { NenSpec(kind: "dialog", theme: theme) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.size(NenTokenName.gapBase)) {
             NenSlotView(name: NenTradingSlotName.resultsPanelHeader)
+            if let headline = model.headline {
+                NenHeadlineStrip(headline: headline)
+            }
             tabBar
             tabContent
         }
@@ -41,22 +43,14 @@ struct NenResultsPanelContent: View {
     }
 
     private var tabBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: dialogSpec.style("tabs").gap) {
-                ForEach(model.tabs, id: \.id) { tab in
-                    let isSelected = tab.id == model.activeTab
-                    Button {
-                        send(NenResultsPanelAction.selectTab(id: tab.id))
-                    } label: {
-                        Text(tab.label)
-                    }
-                    .buttonStyle(NenPressStyle(spec: dialogSpec, part: "tab", selected: isSelected))
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .nenIdentifier("resultsPanel.tab." + tab.id)
-                }
-            }
-            .nenSurface(dialogSpec.style("tabs"))
-        }
+        NenPanelTabs(
+            tabs: model.tabs.filter { shownTabs?.contains($0.id) ?? true }.map {
+                NenPanelTab(id: $0.id, label: $0.label, isSelected: $0.id == model.activeTab, isDisabled: false)
+            },
+            isSub: shownTabs != nil,
+            choose: { send(NenResultsPanelAction.selectTab(id: $0)) }
+        )
+        .nenIdentifier("resultsPanel.tabs")
     }
 
     @ViewBuilder

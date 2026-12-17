@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The chart with the Pro chrome and the Trading pieces: the strategy tester with the backtest results panel along the leading edge, its Strategies menu, the Pine inputs dialog and the script editor above it all. A chart that has the Trading stores should use this in place of `NenChartChrome`; for several charts in a layout use `NenTradingLayoutChrome`.
+/// The chart with the Pro chrome and the Trading pieces: the Strategy panel along the leading edge, with its strategy list, picker, Code, Settings, Results, Monte Carlo and Sweep tabs, the Strategies and Custom entries of the toolbar, the Pine inputs dialog and the script editor above it all. A chart that has the Trading stores should use this in place of `NenChartChrome`; for several charts in a layout use `NenTradingLayoutChrome`.
 @MainActor
 public struct NenTradingChrome: View {
     private let model: NenChartModel

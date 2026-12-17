@@ -17,13 +17,37 @@ enum NenTradingTokenName {
     static let dialogMaxHeight = "dialog-max-height"
     static let fieldWidthText = "field-width-text"
     static let fieldWidthNumber = "field-width-number"
+    static let warning = "warning"
+    static let danger = "danger"
+    static let backgroundSelected = "background-selected"
 }
 
 enum NenTradingMetric {
     static let mutedOpacity = 0.5
     static let unrankedOpacity = 0.4
+    static let defaultValueOpacity = 0.6
     static let fullIntensity = 1.0
     static let fullOpacity = 1.0
+    static let millisecondsPerSecond = 1000.0
+    static let secondsPerMinute = 60
+    static let sparklineHeight: CGFloat = 54
+}
+
+extension NenHostClock {
+    static func current() -> NenHostClock {
+        let now = Date()
+        return NenHostClock(
+            nowMs: now.timeIntervalSince1970 * NenTradingMetric.millisecondsPerSecond,
+            utcOffsetMinutes: TimeZone.current.secondsFromGMT(for: now) / NenTradingMetric.secondsPerMinute
+        )
+    }
+}
+
+extension View {
+    func nenText(_ style: NenResolvedStyle) -> some View {
+        font(style.fontSize.map { Font.system(size: $0, weight: style.fontWeight ?? .regular) })
+            .foregroundColor(style.foreground)
+    }
 }
 
 extension NenTheme {
@@ -31,6 +55,7 @@ extension NenTheme {
         switch tone {
         case .up: return color(NenTradingTokenName.positive)
         case .down: return color(NenTradingTokenName.negative)
+        case .muted: return color(NenTokenName.objectSecondary)
         case nil: return nil
         }
     }

@@ -74,7 +74,7 @@ public final class NenTradingChartHost {
         if cellId != nil {
             ChartHostEventName.cellEvents.forEach { chart.listen($0) }
         }
-        send(NenStrategyTesterAction.configure(toolbarEntries: hasToolbarEntries))
+        send(NenStrategyTesterAction.configure(customIndicators: hasToolbarEntries, strategiesButton: hasToolbarEntries))
         NenScriptKind.allCases.forEach(loadScripts)
     }
 

@@ -46,7 +46,9 @@ public struct NenDataTableView: View {
                 }
             }
             .nenSurface(spec.style("root"))
-            footer
+            if model.pager.isShown {
+                footer
+            }
         }
         .nenIdentifier("dataTable." + model.id)
     }

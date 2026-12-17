@@ -1,5 +1,19 @@
 import SwiftUI
 
+/// How a number control draws: with or without its −/+ steppers, with a unit inside the field at its right end, and with `valueText` in place of the number while the field is not being edited.
+public struct NenNumberOptions: Equatable {
+    public var hasSteppers: Bool
+    public var unit: String?
+    public var valueText: String?
+
+    /// Creates the options; the default draws the field with its steppers and no unit.
+    public init(hasSteppers: Bool = true, unit: String? = nil, valueText: String? = nil) {
+        self.hasSteppers = hasSteppers
+        self.unit = unit
+        self.valueText = valueText
+    }
+}
+
 struct NenNumberControl: View {
     let max: Double?
     let min: Double?
@@ -7,6 +21,7 @@ struct NenNumberControl: View {
     let placeholder: String?
     let step: Double?
     let value: Double?
+    var options = NenNumberOptions()
     let act: (Any) -> Void
 
     @Environment(\.nenTheme) private var theme
@@ -16,6 +31,7 @@ struct NenNumberControl: View {
         static let autoPlaceholder = "Auto"
         static let decrease = "Decrease"
         static let increase = "Increase"
+        static let thousandsSeparator = ","
         static let decreaseGlyph = "−"
         static let increaseGlyph = "+"
     }
@@ -35,11 +51,16 @@ struct NenNumberControl: View {
                 shown: shownText,
                 placeholder: placeholder ?? (nullable ? Constant.autoPlaceholder : ""),
                 keyboard: .numbersAndPunctuation,
+                unit: options.unit,
+                unfocusedText: options.valueText,
+                isTrailing: !options.hasSteppers,
                 identifier: "number.field",
                 commit: commit
             )
-            stepper(Constant.decreaseGlyph, direction: -1, name: Constant.decrease)
-            stepper(Constant.increaseGlyph, direction: 1, name: Constant.increase)
+            if options.hasSteppers {
+                stepper(Constant.decreaseGlyph, direction: -1, name: Constant.decrease)
+                stepper(Constant.increaseGlyph, direction: 1, name: Constant.increase)
+            }
         }
         .nenIdentifier("number")
     }
@@ -57,7 +78,8 @@ struct NenNumberControl: View {
     }
 
     private func commit(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let plain = options.valueText == nil ? text : text.replacingOccurrences(of: Constant.thousandsSeparator, with: "")
+        let trimmed = plain.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
             guard nullable else { return shownText }
             act(NSNull())

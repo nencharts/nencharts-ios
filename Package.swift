@@ -14,8 +14,8 @@ let package = Package(
         .library(name: "NenChartsChrome", targets: ["NenChartsChrome"]),
     ],
     targets: [
-        .binaryTarget(name: "NenChartBindings", url: "https://registry.nencharts.workers.dev/ios/0.1.0-rc.1/NenChartBindings.xcframework.zip", checksum: "a4ab5a8131ea4a3c5763bb3273af19bc29290e8aa0c9883a581dcf8532d45a68"),
-        .binaryTarget(name: "NenChartTradingBindings", url: "https://registry.nencharts.workers.dev/ios/0.1.0-rc.1/NenChartTradingBindings.xcframework.zip", checksum: "1260646a411bd06f97aca7c30678a37b4f914b6152bbb228be42f7d53e74fd76"),
+        .binaryTarget(name: "NenChartBindings", url: "https://registry.nencharts.com/ios/0.1.0-rc.2/NenChartBindings.xcframework.zip", checksum: "6bd80c2ea51e347b7f70f4765c6fd60bcb9e763a36a1551a375f20e846dea2ba"),
+        .binaryTarget(name: "NenChartTradingBindings", url: "https://registry.nencharts.com/ios/0.1.0-rc.2/NenChartTradingBindings.xcframework.zip", checksum: "0abf83af278865cfd046cb57375b21c1858e85bd912d020c2caa789c1d3ce97d"),
         .target(name: "nencharts_bindingsFFI"),
         .target(name: "nencharts_datafeedFFI"),
         .target(name: "nencharts_tradingFFI"),

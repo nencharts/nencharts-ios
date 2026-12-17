@@ -97,6 +97,8 @@ public enum NenCellTone: String, Codable, Equatable, Sendable, CaseIterable {
     case up
     /// A loss.
     case down
+    /// Secondary text, such as a row number or a time.
+    case muted
 }
 
 /// One cell of the layout.
@@ -150,15 +152,18 @@ public struct NenChartRun: Codable, Equatable, Sendable {
     public let inputs: NenInputs
     /// Who started the run.
     public let origin: NenRunOrigin
+    /// The symbol, period and bars the run took from the chart, or `null` for a run made before they were recorded.
+    public let ranOn: NenRanOnChart?
     /// The run's state.
     public let state: NenResultsState
     /// Title of the run.
     public let title: String
 
-    public init(id: String, inputs: NenInputs, origin: NenRunOrigin, state: NenResultsState, title: String) {
+    public init(id: String, inputs: NenInputs, origin: NenRunOrigin, ranOn: NenRanOnChart? = nil, state: NenResultsState, title: String) {
         self.id = id
         self.inputs = inputs
         self.origin = origin
+        self.ranOn = ranOn
         self.state = state
         self.title = title
     }
@@ -176,8 +181,6 @@ public struct NenCheckPineArgs: Codable, Equatable, Sendable {
 
 public enum NenCommand: Codable, Equatable, Sendable {
     case requireTradingTier(args: NenTradingFeatureArgs)
-    case setBacktestTrades(args: NenSetBacktestTradesArgs)
-    case clearBacktestTrades(args: NenIdArgs)
 
     private enum CodingKeys: String, CodingKey {
         case name
@@ -189,10 +192,6 @@ public enum NenCommand: Codable, Equatable, Sendable {
         switch try c.decode(String.self, forKey: .name) {
         case "requireTradingTier":
             self = .requireTradingTier(args: try c.decode(NenTradingFeatureArgs.self, forKey: .args))
-        case "setBacktestTrades":
-            self = .setBacktestTrades(args: try c.decode(NenSetBacktestTradesArgs.self, forKey: .args))
-        case "clearBacktestTrades":
-            self = .clearBacktestTrades(args: try c.decode(NenIdArgs.self, forKey: .args))
         default:
             throw DecodingError.dataCorruptedError(forKey: .name, in: c, debugDescription: "unknown name")
         }
@@ -203,12 +202,6 @@ public enum NenCommand: Codable, Equatable, Sendable {
         switch self {
         case .requireTradingTier(let args):
             try c.encode("requireTradingTier", forKey: .name)
-            try c.encode(args, forKey: .args)
-        case .setBacktestTrades(let args):
-            try c.encode("setBacktestTrades", forKey: .name)
-            try c.encode(args, forKey: .args)
-        case .clearBacktestTrades(let args):
-            try c.encode("clearBacktestTrades", forKey: .name)
             try c.encode(args, forKey: .args)
         }
     }
@@ -261,6 +254,35 @@ public struct NenDataTable: Codable, Equatable, Sendable {
     }
 }
 
+/// The question that asks whether to delete a strategy.
+public struct NenDeleteDialogModel: Codable, Equatable, Sendable {
+    /// The text under the title.
+    public let body: String
+    /// Cancel and Delete; a press sends the button id as the `press` action.
+    public let buttons: [NenButtonModel]
+    /// Title of the dialog, such as "Delete Swing?".
+    public let title: String
+
+    public init(body: String, buttons: [NenButtonModel], title: String) {
+        self.body = body
+        self.buttons = buttons
+        self.title = title
+    }
+}
+
+/// Arguments of the age description.
+public struct NenDescribeAgeArgs: Codable, Equatable, Sendable {
+    /// The host's clock.
+    public let clock: NenHostClock
+    /// The saved time in milliseconds since the Unix epoch.
+    public let savedAtMs: Double
+
+    public init(clock: NenHostClock, savedAtMs: Double) {
+        self.clock = clock
+        self.savedAtMs = savedAtMs
+    }
+}
+
 /// One step of a route from the root to a split.
 public enum NenDividerStep: String, Codable, Equatable, Sendable, CaseIterable {
     /// Into the left or top child.
@@ -285,6 +307,50 @@ public struct NenDividerView: Codable, Equatable, Sendable {
         self.parent = parent
         self.path = path
         self.ratio = ratio
+    }
+}
+
+/// The strip above the results tabs: four headline figures and the equity curve.
+public struct NenHeadlineModel: Codable, Equatable, Sendable {
+    /// Cumulative profit of the closed trades: 0, then the sum after each trade, oldest first; the host draws it as a line.
+    public let equity: [Double]
+    /// Accessible name of the equity curve, "Equity curve".
+    public let equityLabel: String
+    /// Net profit, max drawdown, profit factor and win rate, in that order.
+    public let tiles: [NenHeadlineTile]
+
+    public init(equity: [Double], equityLabel: String, tiles: [NenHeadlineTile]) {
+        self.equity = equity
+        self.equityLabel = equityLabel
+        self.tiles = tiles
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case equity
+        case equityLabel = "equity_label"
+        case tiles
+    }
+}
+
+/// One figure of the headline strip.
+public struct NenHeadlineTile: Codable, Equatable, Sendable {
+    /// Metric key, such as `netprofit`.
+    public let key: String
+    /// Display label, such as `Net profit`.
+    public let label: String
+    /// The line under the value, such as `+27.47%`, `5.27% of peak`, `8 closed trades` or `4 of 8 won`.
+    public let sub: String
+    /// `up` or `down` for the signed net profit; unset otherwise.
+    public let tone: NenCellTone?
+    /// Formatted value; a gain carries a plus sign.
+    public let value: String
+
+    public init(key: String, label: String, sub: String, tone: NenCellTone? = nil, value: String) {
+        self.key = key
+        self.label = label
+        self.sub = sub
+        self.tone = tone
+        self.value = value
     }
 }
 
@@ -357,6 +423,19 @@ public struct NenHeatmapModel: Codable, Equatable, Sendable {
         self.xName = xName
         self.yLabels = yLabels
         self.yName = yName
+    }
+}
+
+/// The host's clock: the current time and the host's UTC offset, which decides where its calendar days begin.
+public struct NenHostClock: Codable, Equatable, Sendable {
+    /// The current time in milliseconds since the Unix epoch.
+    public let nowMs: Double
+    /// The host's offset from UTC in minutes, positive east of Greenwich.
+    public let utcOffsetMinutes: Int
+
+    public init(nowMs: Double, utcOffsetMinutes: Int) {
+        self.nowMs = nowMs
+        self.utcOffsetMinutes = utcOffsetMinutes
     }
 }
 
@@ -518,22 +597,28 @@ public struct NenMonteCarloResult: Codable, Equatable, Sendable {
 
 /// One Monte Carlo result.
 public struct NenMonteCarloSection: Codable, Equatable, Sendable {
-    /// Chances, seed and simulation count.
-    public let items: [NenMetricItem]
+    /// Height in the view box of the starting equity, where the host draws the dotted baseline across the paths.
+    public let baselineY: Double
+    /// The chance of a loss and the chance of a drawdown beyond the level in the options, each as a label and a whole percent, such as "Chance of a loss" and "8%".
+    public let chances: [NenMetricItem]
     /// Which result this is.
     public let key: NenMonteCarloSectionKey
-    /// Equity paths as polyline points (`x,y x,y ...`) in a view box of `paths_width` by `paths_height`.
+    /// The median of the paths at each step, as polyline points in the same view box; the host draws it on top of the paths.
+    public let medianPath: String
+    /// Equity paths as polyline points (`x,y x,y ...`) in a view box of `paths_width` by `paths_height`, drawn above the table.
     public let paths: [String]
-    /// Percentiles of each measure.
+    /// Net profit, max drawdown and final equity at the worst 5%, the median and the best 5% of the simulated paths; the first column holds the row's name.
     public let table: NenDataTable
     /// Title, or unset for the run.
     public let title: String?
-    /// A warning about the simulation, or unset.
+    /// A warning about the simulation, such as "Only 8 closed trades: treat these ranges with care.", or unset; the host draws it in the warning tone, never the error tone.
     public let warning: String?
 
-    public init(items: [NenMetricItem], key: NenMonteCarloSectionKey, paths: [String], table: NenDataTable, title: String? = nil, warning: String? = nil) {
-        self.items = items
+    public init(baselineY: Double, chances: [NenMetricItem], key: NenMonteCarloSectionKey, medianPath: String, paths: [String], table: NenDataTable, title: String? = nil, warning: String? = nil) {
+        self.baselineY = baselineY
+        self.chances = chances
         self.key = key
+        self.medianPath = medianPath
         self.paths = paths
         self.table = table
         self.title = title
@@ -592,6 +677,8 @@ public struct NenMonteCarloState: Codable, Equatable, Sendable {
 
 /// Which page of a table shows.
 public struct NenPager: Codable, Equatable, Sendable {
+    /// Whether the table has more than one page, so the host draws the Previous and Next buttons; false for a single page.
+    public let isShown: Bool
     /// Index of the shown page, from 0.
     public let page: Int
     /// Number of pages, at least 1.
@@ -599,7 +686,8 @@ public struct NenPager: Codable, Equatable, Sendable {
     /// Number of rows over all pages.
     public let total: Int
 
-    public init(page: Int, pageCount: Int, total: Int) {
+    public init(isShown: Bool, page: Int, pageCount: Int, total: Int) {
+        self.isShown = isShown
         self.page = page
         self.pageCount = pageCount
         self.total = total
@@ -727,6 +815,7 @@ public enum NenQuery: Codable, Equatable, Sendable {
     case checkPine(args: NenCheckPineArgs)
     case getStrategySweep(args: NenStrategySweepArgs)
     case getStrategySource(args: NenStrategySourceArgs)
+    case describeAge(args: NenDescribeAgeArgs)
 
     private enum CodingKeys: String, CodingKey {
         case name
@@ -744,6 +833,8 @@ public enum NenQuery: Codable, Equatable, Sendable {
             self = .getStrategySweep(args: try c.decode(NenStrategySweepArgs.self, forKey: .args))
         case "getStrategySource":
             self = .getStrategySource(args: try c.decode(NenStrategySourceArgs.self, forKey: .args))
+        case "describeAge":
+            self = .describeAge(args: try c.decode(NenDescribeAgeArgs.self, forKey: .args))
         default:
             throw DecodingError.dataCorruptedError(forKey: .name, in: c, debugDescription: "unknown name")
         }
@@ -764,7 +855,45 @@ public enum NenQuery: Codable, Equatable, Sendable {
         case .getStrategySource(let args):
             try c.encode("getStrategySource", forKey: .name)
             try c.encode(args, forKey: .args)
+        case .describeAge(let args):
+            try c.encode("describeAge", forKey: .name)
+            try c.encode(args, forKey: .args)
         }
+    }
+}
+
+/// What a run took from the chart when it started.
+public struct NenRanOnChart: Codable, Equatable, Sendable {
+    /// Time of the first bar the run covered, in milliseconds since the Unix epoch.
+    public let from: Double
+    /// The chart's period, as the chart state carries it.
+    public let period: NenJSON
+    /// The chart's symbol, as the chart state carries it.
+    public let symbol: NenJSON
+    /// Time of the last bar the run covered, in milliseconds since the Unix epoch.
+    public let to: Double
+
+    public init(from: Double, period: NenJSON, symbol: NenJSON, to: Double) {
+        self.from = from
+        self.period = period
+        self.symbol = symbol
+        self.to = to
+    }
+}
+
+/// One ranked combination of a finished sweep.
+public struct NenRankedSweepRow: Codable, Equatable, Sendable {
+    /// Cells in the order of the ranking's `columns`: each swept input, the in-sample figure, the out-of-sample figure when the sweep has one, and the drawdown.
+    public let cells: [NenTableCell]
+    /// The swept input values of the combination.
+    public let inputs: NenInputs
+    /// Rank of the combination, 1 for the best.
+    public let rank: Int
+
+    public init(cells: [NenTableCell], inputs: NenInputs, rank: Int) {
+        self.cells = cells
+        self.inputs = inputs
+        self.rank = rank
     }
 }
 
@@ -793,6 +922,8 @@ public struct NenResultsPanelModel: Codable, Equatable, Sendable {
     public let activeTab: String?
     /// Symbols the sweep failed on and its warnings.
     public let failedLines: [String]
+    /// The strip above the tabs, built from the shown report whichever tab is active; unset without a report.
+    public let headline: NenHeadlineModel?
     /// Heatmap of the Sweep tab.
     public let heatmap: NenHeatmapModel?
     /// Content of the Monte Carlo tab.
@@ -809,14 +940,17 @@ public struct NenResultsPanelModel: Codable, Equatable, Sendable {
     public let strategyReports: [NenStrategyReportEntry]
     /// Metric tiles of the Overview and Walk-forward tabs.
     public let summary: [NenMetricItem]?
+    /// Every ranked row of the shown state's finished sweep, which the Strategy panel's Sweep tab lists; unset without a finished sweep. The glue passes it to the Strategy panel store, so a host does not read it.
+    public let sweepRanking: NenSweepRanking?
     /// Table of the Trades, Runs, Sweep and Walk-forward tabs.
     public let table: NenDataTable?
     /// Tabs in display order.
     public let tabs: [NenResultsTabModel]
 
-    public init(activeTab: String? = nil, failedLines: [String], heatmap: NenHeatmapModel? = nil, monteCarlo: NenMonteCarloPanel? = nil, searchLine: String? = nil, selectors: [NenSelectorModel], showSweep: NenButtonModel? = nil, split: [NenSplitItem]? = nil, strategyReports: [NenStrategyReportEntry], summary: [NenMetricItem]? = nil, table: NenDataTable? = nil, tabs: [NenResultsTabModel]) {
+    public init(activeTab: String? = nil, failedLines: [String], headline: NenHeadlineModel? = nil, heatmap: NenHeatmapModel? = nil, monteCarlo: NenMonteCarloPanel? = nil, searchLine: String? = nil, selectors: [NenSelectorModel], showSweep: NenButtonModel? = nil, split: [NenSplitItem]? = nil, strategyReports: [NenStrategyReportEntry], summary: [NenMetricItem]? = nil, sweepRanking: NenSweepRanking? = nil, table: NenDataTable? = nil, tabs: [NenResultsTabModel]) {
         self.activeTab = activeTab
         self.failedLines = failedLines
+        self.headline = headline
         self.heatmap = heatmap
         self.monteCarlo = monteCarlo
         self.searchLine = searchLine
@@ -825,6 +959,7 @@ public struct NenResultsPanelModel: Codable, Equatable, Sendable {
         self.split = split
         self.strategyReports = strategyReports
         self.summary = summary
+        self.sweepRanking = sweepRanking
         self.table = table
         self.tabs = tabs
     }
@@ -873,6 +1008,8 @@ public struct NenResultsState: Codable, Equatable, Sendable {
     public let status: NenRunStatus2
     /// Sweep rows, or `null` without a sweep.
     public let sweep: [NenSweepRow]?
+    /// The check the sweep ran against overfitting, or `null` without a sweep.
+    public let sweepGuard: NenSweepGuard?
     /// How the sweep searched, or `null`.
     public let sweepSearch: NenSweepSearch?
     /// Multi-symbol sweep results, or `null`.
@@ -882,13 +1019,14 @@ public struct NenResultsState: Codable, Equatable, Sendable {
     /// Walk-forward result, or `null`.
     public let walkForward: NenWalkForwardSummary?
 
-    public init(error: String? = nil, monteCarlo: NenMonteCarloState? = nil, progress: NenProgress? = nil, report: NenResultsReport? = nil, status: NenRunStatus2 = .idle, sweep: [NenSweepRow]? = nil, sweepSearch: NenSweepSearch? = nil, sweepSymbols: NenSweepSymbols? = nil, sweepWindows: [NenSweepWindow]? = nil, walkForward: NenWalkForwardSummary? = nil) {
+    public init(error: String? = nil, monteCarlo: NenMonteCarloState? = nil, progress: NenProgress? = nil, report: NenResultsReport? = nil, status: NenRunStatus2 = .idle, sweep: [NenSweepRow]? = nil, sweepGuard: NenSweepGuard? = nil, sweepSearch: NenSweepSearch? = nil, sweepSymbols: NenSweepSymbols? = nil, sweepWindows: [NenSweepWindow]? = nil, walkForward: NenWalkForwardSummary? = nil) {
         self.error = error
         self.monteCarlo = monteCarlo
         self.progress = progress
         self.report = report
         self.status = status
         self.sweep = sweep
+        self.sweepGuard = sweepGuard
         self.sweepSearch = sweepSearch
         self.sweepSymbols = sweepSymbols
         self.sweepWindows = sweepWindows
@@ -902,6 +1040,7 @@ public struct NenResultsState: Codable, Equatable, Sendable {
         case report
         case status
         case sweep
+        case sweepGuard
         case sweepSearch
         case sweepSymbols
         case sweepWindows
@@ -916,6 +1055,7 @@ public struct NenResultsState: Codable, Equatable, Sendable {
         self.report = try c.decodeIfPresent(NenResultsReport.self, forKey: .report)
         self.status = try c.decodeIfPresent(NenRunStatus2.self, forKey: .status) ?? .idle
         self.sweep = try c.decodeIfPresent([NenSweepRow].self, forKey: .sweep)
+        self.sweepGuard = try c.decodeIfPresent(NenSweepGuard.self, forKey: .sweepGuard)
         self.sweepSearch = try c.decodeIfPresent(NenSweepSearch.self, forKey: .sweepSearch)
         self.sweepSymbols = try c.decodeIfPresent(NenSweepSymbols.self, forKey: .sweepSymbols)
         self.sweepWindows = try c.decodeIfPresent([NenSweepWindow].self, forKey: .sweepWindows)
@@ -957,6 +1097,14 @@ public struct NenResultsTabModel: Codable, Equatable, Sendable {
     }
 }
 
+/// What the tester started: a backtest or a parameter sweep.
+public enum NenRunKind: String, Codable, Equatable, Sendable, CaseIterable {
+    /// A backtest.
+    case run
+    /// A parameter sweep.
+    case sweep
+}
+
 /// Who started a run.
 public enum NenRunOrigin: String, Codable, Equatable, Sendable, CaseIterable {
     /// The strategy tester.
@@ -993,16 +1141,76 @@ public enum NenRunStatus2: String, Codable, Equatable, Sendable, CaseIterable {
     case cancelled
 }
 
-/// A user-written Pine script saved under a generated name.
+/// A user-written Pine script, named by the title in its `strategy()` or `indicator()` call.
 public struct NenScript: Codable, Equatable, Sendable {
-    /// Catalogue name of the script, generated when it is first saved.
+    /// Catalogue name of the script: the title in its `strategy()` or `indicator()` call.
     public let name: String
+    /// When the script was last saved, in milliseconds since the Unix epoch. The host sets it; the store passes it on unchanged.
+    public let savedAtMs: Double?
+    /// Who saved the script last. The host sets it; the store passes it on unchanged.
+    public let savedBy: NenScriptSaver?
     /// Pine source code of the script.
     public let source: String
 
-    public init(name: String, source: String) {
+    public init(name: String, savedAtMs: Double? = nil, savedBy: NenScriptSaver? = nil, source: String) {
         self.name = name
+        self.savedAtMs = savedAtMs
+        self.savedBy = savedBy
         self.source = source
+    }
+}
+
+/// The fixed words the script editor draws.
+public struct NenScriptEditorLabels: Codable, Equatable, Sendable {
+    /// Text of the Check button.
+    public let check: String
+    /// Text of the Close button.
+    public let close: String
+    /// Title of the editor, and the accessible name of its text field, by kind: "Custom strategy" or "Custom indicator"; empty while closed.
+    public let heading: String
+    /// The language of the script, such as "Pine v6".
+    public let language: String
+    /// Accessible name of a gutter line that carries an error, with `{line}` for its number and `{text}` for its message, such as "Line {line}: {text}". The host fills both.
+    public let lineName: String
+    /// Placeholder of the text field, by kind: "Paste a Pine strategy script" or "Paste a Pine indicator script"; empty while closed.
+    public let placeholder: String
+    /// Text of the Reload button of the changed-script dialog.
+    public let reload: String
+    /// Text of the Remove button.
+    public let remove: String
+    /// Text of the Replace button of the changed-script dialog.
+    public let replace: String
+    /// Text of the Save button.
+    public let save: String
+    /// Text of the badge shown while `is_dirty`.
+    public let unsaved: String
+
+    public init(check: String, close: String, heading: String, language: String, lineName: String, placeholder: String, reload: String, remove: String, replace: String, save: String, unsaved: String) {
+        self.check = check
+        self.close = close
+        self.heading = heading
+        self.language = language
+        self.lineName = lineName
+        self.placeholder = placeholder
+        self.reload = reload
+        self.remove = remove
+        self.replace = replace
+        self.save = save
+        self.unsaved = unsaved
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case check
+        case close
+        case heading
+        case language
+        case lineName = "line_name"
+        case placeholder
+        case reload
+        case remove
+        case replace
+        case save
+        case unsaved
     }
 }
 
@@ -1010,37 +1218,65 @@ public struct NenScript: Codable, Equatable, Sendable {
 public struct NenScriptEditorModel: Codable, Equatable, Sendable {
     /// Whether a save or removal is running, during which saving, removing and closing are ignored.
     public let busy: Bool
+    /// The dialog text that says who saved the newer version and how long ago, while `is_changed`; `null` otherwise.
+    public let changedBody: String?
     /// Errors the last Pine check found in the text; cleared when the text changes.
     public let errors: [NenScriptError]
+    /// Whether saving was stopped because the saved script changed after the editor opened it. The host offers `replaceScript` and `reloadScript`; `message` is the dialog title and `changed_body` its text.
+    public let isChanged: Bool
+    /// Whether the text differs from the saved script the editor opened, so the host draws the unsaved badge. The store tells the Strategy panel, so a host never compares text.
+    public let isDirty: Bool
+    /// Whether the text is a read-only view, as for a built-in strategy: the host draws it without editing and offers no Check or Save. The store ignores every edit, check and save.
+    public let isReadOnly: Bool
     /// Whether the script is already saved, which lets the editor offer removing it.
     public let isSaved: Bool
     /// Kind of script being edited, or `null` while closed.
     public let kind: NenScriptKind?
+    /// The fixed words of the editor.
+    public let labels: NenScriptEditorLabels
     /// The first check error as `line:col message`, the wrong-kind text, or why saving failed; `null` when there is none.
     public let message: String?
     /// Whether the editor is open.
     public let open: Bool
     /// Text of the script.
     public let source: String
+    /// The status line, "No errors · saved", while the script is saved, unchanged and has no error or message; `null` otherwise. The host draws it with a check icon.
+    public let statusLine: String?
+    /// Name of the script being edited, which is its title; `null` for a new script.
+    public let title: String?
 
-    public init(busy: Bool, errors: [NenScriptError], isSaved: Bool, kind: NenScriptKind? = nil, message: String? = nil, open: Bool, source: String) {
+    public init(busy: Bool, changedBody: String? = nil, errors: [NenScriptError], isChanged: Bool, isDirty: Bool, isReadOnly: Bool, isSaved: Bool, kind: NenScriptKind? = nil, labels: NenScriptEditorLabels, message: String? = nil, open: Bool, source: String, statusLine: String? = nil, title: String? = nil) {
         self.busy = busy
+        self.changedBody = changedBody
         self.errors = errors
+        self.isChanged = isChanged
+        self.isDirty = isDirty
+        self.isReadOnly = isReadOnly
         self.isSaved = isSaved
         self.kind = kind
+        self.labels = labels
         self.message = message
         self.open = open
         self.source = source
+        self.statusLine = statusLine
+        self.title = title
     }
 
     private enum CodingKeys: String, CodingKey {
         case busy
+        case changedBody = "changed_body"
         case errors
+        case isChanged = "is_changed"
+        case isDirty = "is_dirty"
+        case isReadOnly = "is_read_only"
         case isSaved = "is_saved"
         case kind
+        case labels
         case message
         case open
         case source
+        case statusLine = "status_line"
+        case title
     }
 }
 
@@ -1069,6 +1305,14 @@ public enum NenScriptKind: String, Codable, Equatable, Sendable, CaseIterable {
     case strategy
     /// A Pine `indicator()` script.
     case indicator
+}
+
+/// Who saved a script last.
+public enum NenScriptSaver: String, Codable, Equatable, Sendable, CaseIterable {
+    /// The trader saved it in the editor.
+    case trader
+    /// Claude saved it through the connector.
+    case claude
 }
 
 /// One swept input.
@@ -1109,68 +1353,14 @@ public struct NenSelectorModel: Codable, Equatable, Sendable {
     }
 }
 
-/// A batch of backtest trades to show on the chart for one strategy run.
-public struct NenSetBacktestTradesArgs: Codable, Equatable, Sendable {
-    /// Closed trades of this batch. Left empty when the trades arrive packed in the bytes.
-    public let closed: [NenTrade]
-    /// Number of closed trades in the packed bytes; the open trades follow them.
-    public let closedCount: Int
-    /// Index in the run's closed trades where this batch's closed trades start.
-    public let closedFrom: Int
-    /// Column names of the packed trades in the bytes; must equal the packed trade columns. Omit when trades are sent as objects.
-    public let columns: [String]?
-    /// Id of the run the trades belong to.
-    public let id: String
-    /// Open trades of this batch. Left empty when the trades arrive packed in the bytes.
-    public let open: [NenTrade]
-    /// Number of open trades in the packed bytes.
-    public let openCount: Int
-    /// Replace the run's trades with this batch instead of appending to them.
-    public let reset: Bool
-    /// Strings that packed trades refer to by index, such as entry and exit ids and comments.
-    public let strings: [String]
-    /// Title of the run shown on the chart.
-    public let title: String?
-
-    public init(closed: [NenTrade] = [], closedCount: Int = 0, closedFrom: Int, columns: [String]? = nil, id: String, open: [NenTrade] = [], openCount: Int = 0, reset: Bool, strings: [String] = [], title: String? = nil) {
-        self.closed = closed
-        self.closedCount = closedCount
-        self.closedFrom = closedFrom
-        self.columns = columns
-        self.id = id
-        self.open = open
-        self.openCount = openCount
-        self.reset = reset
-        self.strings = strings
-        self.title = title
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case closed
-        case closedCount
-        case closedFrom
-        case columns
-        case id
-        case open
-        case openCount
-        case reset
-        case strings
-        case title
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.closed = try c.decodeIfPresent([NenTrade].self, forKey: .closed) ?? []
-        self.closedCount = try c.decodeIfPresent(Int.self, forKey: .closedCount) ?? 0
-        self.closedFrom = try c.decode(Int.self, forKey: .closedFrom)
-        self.columns = try c.decodeIfPresent([String].self, forKey: .columns)
-        self.id = try c.decode(String.self, forKey: .id)
-        self.open = try c.decodeIfPresent([NenTrade].self, forKey: .open) ?? []
-        self.openCount = try c.decodeIfPresent(Int.self, forKey: .openCount) ?? 0
-        self.reset = try c.decode(Bool.self, forKey: .reset)
-        self.strings = try c.decodeIfPresent([String].self, forKey: .strings) ?? []
-        self.title = try c.decodeIfPresent(String.self, forKey: .title)
-    }
+/// How a host lays out a line of the Settings tab or of the sweep's controls.
+public enum NenSettingRowLayout: String, Codable, Equatable, Sendable, CaseIterable {
+    /// The label and the control on one line.
+    case inline
+    /// A select drawn as a segmented control across the full width, with no label and the hint below.
+    case segmented
+    /// The control across the full width, with no label.
+    case wide
 }
 
 /// Which way a column is sorted.
@@ -1239,6 +1429,140 @@ public enum NenSplitSide: String, Codable, Equatable, Sendable, CaseIterable {
     case bottom
 }
 
+/// The card that suggests asking Claude for a strategy.
+public struct NenStrategyAskCardModel: Codable, Equatable, Sendable {
+    /// Text of the Copy button; the host copies `prompt` to the clipboard.
+    public let copyLabel: String
+    /// The example prompt, without quotes.
+    public let prompt: String
+    /// Title of the card.
+    public let title: String
+
+    public init(copyLabel: String, prompt: String, title: String) {
+        self.copyLabel = copyLabel
+        self.prompt = prompt
+        self.title = title
+    }
+}
+
+/// The header of the Strategy panel while a strategy is shown.
+public struct NenStrategyHeaderModel: Codable, Equatable, Sendable {
+    /// Who saved the script last and how long ago, such as "Claude · 2 h ago"; `null` for a built-in strategy.
+    public let byline: String?
+    /// Whether the More menu offers Delete: a saved user script, which `askDelete` asks about, or an unsaved new strategy, which `askDelete` drops without asking.
+    public let canDelete: Bool
+    /// The Cancel button beside the run button while a run goes; a press sends `cancel`. `null` while nothing runs.
+    public let cancelButton: NenButtonModel?
+    /// Text of the More menu's Delete entry.
+    public let deleteLabel: String
+    /// Whether the picker's dropdown shows the list; `setPickerOpen` changes it.
+    public let isPickerOpen: Bool
+    /// Display name on the picker.
+    public let label: String
+    /// Accessible name of the More button.
+    public let moreLabel: String
+    /// Catalogue name of the strategy, or the title of a new strategy that is not saved yet.
+    public let name: String
+    /// The run button; a press sends the button id as the `press` action. It reads "Save and run" before the first run or when out of date, "Running · 40%" during a run and "Ran 14:02 · 863 bars" with a check icon when up to date.
+    public let runButton: NenButtonModel
+
+    public init(byline: String? = nil, canDelete: Bool, cancelButton: NenButtonModel? = nil, deleteLabel: String, isPickerOpen: Bool, label: String, moreLabel: String, name: String, runButton: NenButtonModel) {
+        self.byline = byline
+        self.canDelete = canDelete
+        self.cancelButton = cancelButton
+        self.deleteLabel = deleteLabel
+        self.isPickerOpen = isPickerOpen
+        self.label = label
+        self.moreLabel = moreLabel
+        self.name = name
+        self.runButton = runButton
+    }
+}
+
+/// The list of strategies, which the list view and the picker dropdown both draw.
+public struct NenStrategyListModel: Codable, Equatable, Sendable {
+    /// The Try asking Claude card.
+    public let askCard: NenStrategyAskCardModel
+    /// The line above the list.
+    public let intro: String
+    /// The New strategy button; a press sends `newStrategy`.
+    public let newButton: NenButtonModel
+    /// Text of the search field; `setListSearch` changes it.
+    public let search: String
+    /// Text the search field shows while empty.
+    public let searchPlaceholder: String
+    /// Groups of strategies: Yours, then Built-in, that match the search.
+    public let sections: [NenStrategyListSection]
+
+    public init(askCard: NenStrategyAskCardModel, intro: String, newButton: NenButtonModel, search: String, searchPlaceholder: String, sections: [NenStrategyListSection]) {
+        self.askCard = askCard
+        self.intro = intro
+        self.newButton = newButton
+        self.search = search
+        self.searchPlaceholder = searchPlaceholder
+        self.sections = sections
+    }
+}
+
+/// One strategy in the list.
+public struct NenStrategyListRow: Codable, Equatable, Sendable {
+    /// The line under the name: who saved a user script last and how long ago, such as "Claude · 2 h ago", or a built-in strategy's written description; `null` when there is none.
+    public let description: String?
+    /// Whether the strategy is the one on the chart.
+    public let isActive: Bool
+    /// Display name.
+    public let label: String
+    /// Catalogue name of the strategy; picking the row sends `pickStrategy` with it.
+    public let name: String
+
+    public init(description: String? = nil, isActive: Bool, label: String, name: String) {
+        self.description = description
+        self.isActive = isActive
+        self.label = label
+        self.name = name
+    }
+}
+
+/// A titled group of strategies in the list.
+public struct NenStrategyListSection: Codable, Equatable, Sendable {
+    /// `yours` for the user's scripts, `builtIn` for the built-in strategies.
+    public let id: String
+    /// Rows of the group; a group with no rows is left out.
+    public let rows: [NenStrategyListRow]
+    /// Title of the group.
+    public let title: String
+
+    public init(id: String, rows: [NenStrategyListRow], title: String) {
+        self.id = id
+        self.rows = rows
+        self.title = title
+    }
+}
+
+/// The Monte Carlo tab around the results panel's Monte Carlo content.
+public struct NenStrategyMonteCarloTab: Codable, Equatable, Sendable {
+    /// The Run button and its reason.
+    public let footer: NenStrategyRunFooter
+    /// The line above the options, with the run's closed-trade count and time once the run finished.
+    public let intro: String
+    /// The unit drawn after the results panel's Monte Carlo option fields, by row id: the quote currency after `monteCarlo-lossLevel` and `% drawdown` after `monteCarlo-drawdownLevel`.
+    public let optionUnits: [String: String]
+
+    public init(footer: NenStrategyRunFooter, intro: String, optionUnits: [String: String]) {
+        self.footer = footer
+        self.intro = intro
+        self.optionUnits = optionUnits
+    }
+}
+
+/// Which view the Strategy panel shows.
+public enum NenStrategyPanelView: String, Codable, Equatable, Sendable, CaseIterable {
+    /// The list of strategies, shown while no strategy is on the chart and no new one is being written.
+    case list
+    /// The picked strategy with its tabs.
+    case strategy
+}
+
 /// One strategy indicator whose report the panel tracks.
 public struct NenStrategyReportEntry: Codable, Equatable, Sendable {
     /// Indicator instance id.
@@ -1265,9 +1589,133 @@ public struct NenStrategyReportEntry: Codable, Equatable, Sendable {
     }
 }
 
-/// Arguments of the built-in strategy source lookup.
+/// The Results tab around the results panel: what shows before a run and the strip that warns about a stale run.
+public struct NenStrategyResultsTab: Codable, Equatable, Sendable {
+    /// Text of the empty state before the first run.
+    public let emptyBody: String
+    /// Title of the empty state before the first run.
+    public let emptyTitle: String
+    /// Whether the strategy has a finished run, so the results panel shows.
+    public let hasRun: Bool
+    /// "From the 14:02 run · settings changed since" while the settings, the script or the editor text changed after the run, "From the 14:02 run · the chart changed since" when the symbol, the period or the bars a new run would cover differ from the run, or "From the 14:02 run · settings and chart changed since" for both; `null` otherwise.
+    public let staleLine: String?
+    /// Ids of the results panel's tabs the Results tab draws as its sub tabs, in order: `trades`, `longShort` and `overview`, which the results panel labels "Details". The store configures the results panel with them, so a host sends no `resultsPanel` configure.
+    public let subTabIds: [String]
+
+    public init(emptyBody: String, emptyTitle: String, hasRun: Bool, staleLine: String? = nil, subTabIds: [String]) {
+        self.emptyBody = emptyBody
+        self.emptyTitle = emptyTitle
+        self.hasRun = hasRun
+        self.staleLine = staleLine
+        self.subTabIds = subTabIds
+    }
+}
+
+/// The Run button at the foot of the Monte Carlo and Sweep tabs, with the reason it cannot be pressed.
+public struct NenStrategyRunFooter: Codable, Equatable, Sendable {
+    /// The button. The Sweep tab's button sends `press` with its id. The Monte Carlo tab's button only says whether and why it is disabled: the host draws its label from the results panel's `monteCarlo.runButton.label` ("Run Monte Carlo again · 1,000 simulations" once a result exists) and a press is the results panel's `runMonteCarlo` action.
+    public let button: NenButtonModel
+    /// Why the button is disabled, drawn under it; `null` while it is not disabled for a reason.
+    public let reason: String?
+
+    public init(button: NenButtonModel, reason: String? = nil) {
+        self.button = button
+        self.reason = reason
+    }
+}
+
+/// The second control on the line of a setting row, such as the value beside an order size type.
+public struct NenStrategySettingPartner: Codable, Equatable, Sendable {
+    /// Whether the control holds the default, which the host draws in grey.
+    public let isDefault: Bool
+    /// The row and its control; `setRow` changes it by the row id.
+    public let row: NenRow
+    /// The unit drawn inside the field at its right end, such as `%` or `days in`, or `null`.
+    public let unit: String?
+    /// The number field's value written with thousands separators, such as `25,000`, which the host draws while the field is not being edited; `null` for a control that is not a number field or has no value.
+    public let valueText: String?
+
+    public init(isDefault: Bool, row: NenRow, unit: String? = nil, valueText: String? = nil) {
+        self.isDefault = isDefault
+        self.row = row
+        self.unit = unit
+        self.valueText = valueText
+    }
+}
+
+/// One line of the Settings tab or of the sweep's controls.
+public struct NenStrategySettingRow: Codable, Equatable, Sendable {
+    /// The line under the label, or `null`.
+    public let hint: String?
+    /// Whether the row holds the default, which the host draws in grey: the script's own value from its `strategy()` call, else the engine's. A value the trader types wins for every run of the strategy.
+    public let isDefault: Bool
+    /// How the host lays the line out.
+    public let layout: NenSettingRowLayout
+    /// The second control on the same line, or `null`.
+    public let partner: NenStrategySettingPartner?
+    /// Text a text or number field shows while empty, or `null`.
+    public let placeholder: String?
+    /// The row and its control; `setRow` changes it by the row id.
+    public let row: NenRow
+    /// The unit drawn inside the field at its right end, such as `%` or `ticks`, or `null`.
+    public let unit: String?
+    /// The number field's value written with thousands separators, such as `25,000`, which the host draws while the field is not being edited; `null` for a control that is not a number field or has no value.
+    public let valueText: String?
+
+    public init(hint: String? = nil, isDefault: Bool, layout: NenSettingRowLayout, partner: NenStrategySettingPartner? = nil, placeholder: String? = nil, row: NenRow, unit: String? = nil, valueText: String? = nil) {
+        self.hint = hint
+        self.isDefault = isDefault
+        self.layout = layout
+        self.partner = partner
+        self.placeholder = placeholder
+        self.row = row
+        self.unit = unit
+        self.valueText = valueText
+    }
+}
+
+/// What the trader set in the tester rows for one strategy: days, live, the script's inputs, the backtest settings and the sweep controls. A host keeps it and loads it back after a reload.
+public struct NenStrategySettings: Codable, Equatable, Sendable {
+    /// The last value of each row the trader changed, by row id; `null` for a row that was cleared.
+    public let rows: [String: NenJSON]
+
+    public init(rows: [String: NenJSON]) {
+        self.rows = rows
+    }
+}
+
+/// A titled group of rows of the Settings tab.
+public struct NenStrategySettingsGroup: Codable, Equatable, Sendable {
+    /// Unique group id.
+    public let id: String
+    /// Rows of the group.
+    public let rows: [NenStrategySettingRow]
+    /// Title of the group.
+    public let title: String
+
+    public init(id: String, rows: [NenStrategySettingRow], title: String) {
+        self.id = id
+        self.rows = rows
+        self.title = title
+    }
+}
+
+/// The Settings tab: the script's inputs, the range and the backtest properties.
+public struct NenStrategySettingsTab: Codable, Equatable, Sendable {
+    /// Inputs, Range, then the backtest properties in groups; Inputs is left out for a script with no inputs.
+    public let groups: [NenStrategySettingsGroup]
+    /// The line above the groups that explains the grey values.
+    public let note: String
+
+    public init(groups: [NenStrategySettingsGroup], note: String) {
+        self.groups = groups
+        self.note = note
+    }
+}
+
+/// Arguments of the strategy source lookup.
 public struct NenStrategySourceArgs: Codable, Equatable, Sendable {
-    /// Name of a built-in strategy in the indicator catalogue.
+    /// Name of a registered Pine strategy or a built-in strategy in the indicator catalogue.
     public let name: String
 
     public init(name: String) {
@@ -1285,46 +1733,230 @@ public struct NenStrategySweepArgs: Codable, Equatable, Sendable {
     }
 }
 
-/// What the strategy tester shows.
+/// One input of the sweep with its range.
+public struct NenStrategySweepAxisRow: Codable, Equatable, Sendable {
+    /// How many values the range holds; `null` while the input is unticked or its range is not valid.
+    public let count: Int?
+    /// First value, or `null` while empty; an unticked input shows its default here.
+    public let from: Double?
+    /// Title of the script input; it is the key of the sweep's `inputs`.
+    public let input: String
+    /// Whether the input is ticked, so the sweep varies it.
+    public let isEnabled: Bool
+    /// Increment, or `null` while empty; empty for an unticked input.
+    public let step: Double?
+    /// Last value, or `null` while empty; empty for an unticked input.
+    public let to: Double?
+
+    public init(count: Int? = nil, from: Double? = nil, input: String, isEnabled: Bool, step: Double? = nil, to: Double? = nil) {
+        self.count = count
+        self.from = from
+        self.input = input
+        self.isEnabled = isEnabled
+        self.step = step
+        self.to = to
+    }
+}
+
+/// A finished sweep: its summary, ranked rows and the Current row.
+public struct NenStrategySweepResult: Codable, Equatable, Sendable {
+    /// Header of each cell column: the swept inputs, then the in-sample, out-of-sample and drawdown figures.
+    public let columns: [String]
+    /// The Edit button beside the summary; a press sends the button id as the `press` action and returns to the setup.
+    public let editButton: NenButtonModel
+    /// The line above the table, such as "Ranked by net profit; out of sample checks the last 30% of bars".
+    public let heading: String
+    /// Header of the rank column.
+    public let rankLabel: String
+    /// The ranked rows, best first, then the Current row.
+    public let rows: [NenStrategySweepResultRow]
+    /// The swept ranges, the guard, the search and the run count, such as "Fast EMA 5–20 · Slow EMA 15–50 · Out of sample · Grid · 128 runs".
+    public let summary: String
+
+    public init(columns: [String], editButton: NenButtonModel, heading: String, rankLabel: String, rows: [NenStrategySweepResultRow], summary: String) {
+        self.columns = columns
+        self.editButton = editButton
+        self.heading = heading
+        self.rankLabel = rankLabel
+        self.rows = rows
+        self.summary = summary
+    }
+}
+
+/// One line of a finished sweep: a ranked combination, or the current settings.
+public struct NenStrategySweepResultRow: Codable, Equatable, Sendable {
+    /// Text of the row's last cell: "Apply" for a ranked row, "Current" for the Current row.
+    public let actionLabel: String
+    /// Whether the row offers Apply: a ranked row while no run goes.
+    public let canApply: Bool
+    /// Cells in the order of the result's `columns`; the Current row has no in-sample, out-of-sample or drawdown figure unless one ranked row used the same input values.
+    public let cells: [NenTableCell]
+    /// The swept input values by input title; the Apply button sends them as the `applySweep` action. Empty for the Current row.
+    public let inputs: [String: NenControlValue]
+    /// Whether the row is the best one, which the host highlights.
+    public let isBest: Bool
+    /// Whether the row is the Current row, built from the current settings.
+    public let isCurrent: Bool
+    /// Rank of the combination, 1 for the best; `null` for the Current row.
+    public let rank: Int?
+    /// What the row's rank cell shows: the rank, such as "1", or "·" for the Current row.
+    public let rankText: String
+
+    public init(actionLabel: String, canApply: Bool, cells: [NenTableCell], inputs: [String: NenControlValue], isBest: Bool, isCurrent: Bool, rank: Int? = nil, rankText: String) {
+        self.actionLabel = actionLabel
+        self.canApply = canApply
+        self.cells = cells
+        self.inputs = inputs
+        self.isBest = isBest
+        self.isCurrent = isCurrent
+        self.rank = rank
+        self.rankText = rankText
+    }
+}
+
+/// The Sweep tab's setup.
+public struct NenStrategySweepTab: Codable, Equatable, Sendable {
+    /// One row per numeric input of the script; `setRow` changes the ones whose ids are `sweep-axis:on:`, `sweep-axis:from:`, `sweep-axis:to:` and `sweep-axis:step:` followed by the input title.
+    public let axes: [NenStrategySweepAxisRow]
+    /// Title of the list of inputs to vary.
+    public let axesTitle: String
+    /// The size of the sweep as the counts multiplied, such as `16 × 8 = 128`; `null` while no input is ticked.
+    public let combinations: String?
+    /// Label of the combinations count.
+    public let combinationsLabel: String
+    /// Groups "Guard against overfitting", "Search" and "More symbols", each with its rows.
+    public let controls: [NenStrategySettingsGroup]
+    /// Text drawn for an input that is not ticked, which the sweep leaves at its Settings value.
+    public let fixedLabel: String
+    /// The Run sweep button, such as "Run sweep · 128 runs", and its reason. While `result` is not `null` it is the Apply button, such as "Apply #1 to Settings and run", which applies the best row.
+    public let footer: NenStrategyRunFooter
+    /// Label of an axis's first value field.
+    public let fromLabel: String
+    /// The line above the inputs.
+    public let intro: String
+    /// The finished sweep of the strategy, which replaces the setup while it is not `null`; `null` before a sweep finished and after Edit.
+    public let result: NenStrategySweepResult?
+    /// Label of an axis's increment field.
+    public let stepLabel: String
+    /// Label of an axis's last value field.
+    public let toLabel: String
+
+    public init(axes: [NenStrategySweepAxisRow], axesTitle: String, combinations: String? = nil, combinationsLabel: String, controls: [NenStrategySettingsGroup], fixedLabel: String, footer: NenStrategyRunFooter, fromLabel: String, intro: String, result: NenStrategySweepResult? = nil, stepLabel: String, toLabel: String) {
+        self.axes = axes
+        self.axesTitle = axesTitle
+        self.combinations = combinations
+        self.combinationsLabel = combinationsLabel
+        self.controls = controls
+        self.fixedLabel = fixedLabel
+        self.footer = footer
+        self.fromLabel = fromLabel
+        self.intro = intro
+        self.result = result
+        self.stepLabel = stepLabel
+        self.toLabel = toLabel
+    }
+}
+
+/// One tab of the Strategy panel.
+public enum NenStrategyTab: String, Codable, Equatable, Sendable, CaseIterable {
+    /// The Pine editor of the strategy.
+    case code
+    /// The strategy's inputs, the range and the backtest properties.
+    case settings
+    /// The results of the last run.
+    case results
+    /// The Monte Carlo simulation of the last run's trades.
+    case monteCarlo
+    /// The parameter sweep.
+    case sweep
+}
+
+/// A tab of the Strategy panel with its label.
+public struct NenStrategyTabModel: Codable, Equatable, Sendable {
+    /// Which tab this is; choosing it sends `selectTab` with this value.
+    public let id: NenStrategyTab
+    /// Text of the tab.
+    public let label: String
+    /// `active` for the shown tab; `disabled` for the Code tab of a built-in strategy, which has no editable script.
+    public let state: NenItemState
+
+    public init(id: NenStrategyTab, label: String, state: NenItemState) {
+        self.id = id
+        self.label = label
+        self.state = state
+    }
+}
+
+/// What the Strategy panel shows.
 public struct NenStrategyTesterModel: Codable, Equatable, Sendable {
-    /// Settings, run, sweep and cancel buttons; a press sends the button id as the `press` action.
-    public let buttons: [NenButtonModel]
-    /// Hint shown while no strategy is on the chart, or `null`.
-    public let hint: String?
+    /// The shown tab.
+    public let activeTab: NenStrategyTab
+    /// Accessible name of the panel's Close button.
+    public let closeLabel: String
+    /// The question that asks whether to delete the shown strategy, or `null` while none is asked.
+    public let deleteDialog: NenDeleteDialogModel?
+    /// The header while a strategy is shown, or `null` in the list view.
+    public let header: NenStrategyHeaderModel?
     /// Whether the status line reports an error.
     public let isError: Bool
     /// Whether the toolbar lists the Layout button, or `null` while the host has not said the chart is a layout cell.
     public let isLayoutButtonShown: Bool?
-    /// Whether the sheet shows its Strategies button, which opens the Strategies tab of the series, indicators and strategies dialog; false without the Trading licence.
+    /// Whether the toolbar's Strategies button and the Custom section of its Indicators list are offered; false without the Trading licence.
     public let isStrategiesButtonShown: Bool
-    /// Whether the toolbar lists the Trading entries (the Strategies button and the Custom section of the Indicators list); default true.
-    public let listsToolbarEntries: Bool
-    /// Whether the tester sheet shows.
+    /// The list of strategies, for the list view and the picker dropdown.
+    public let list: NenStrategyListModel
+    /// Whether the toolbar's Indicators list has the Custom section; default true.
+    public let listsCustomIndicators: Bool
+    /// Whether the toolbar lists the Strategies button; default true.
+    public let listsStrategiesButton: Bool
+    /// The Monte Carlo tab.
+    public let monteCarlo: NenStrategyMonteCarloTab
+    /// Whether the panel shows.
     public let open: Bool
-    /// Status of the latest run started here.
+    /// The Results tab.
+    public let results: NenStrategyResultsTab
+    /// Status of the run of the strategy on the chart: one started here, or one another page of the workspace reported.
     public let runStatus: NenRunStatus
-    /// Rows of the controls: days and live, the backtest settings while open, and the sweep controls.
-    public let sections: [NenSection]
+    /// The Settings tab.
+    public let settings: NenStrategySettingsTab
     /// Whether the results panel shows the strategy's own report instead of a backtest.
     public let showsReport: Bool
-    /// Line under the buttons for a failed or cancelled run, or `null`.
+    /// Line under the run button for a failed or cancelled run, or `null`.
     public let statusLine: String?
-    /// Title of the sheet.
+    /// The Sweep tab.
+    public let sweep: NenStrategySweepTab
+    /// The dialog that asks whether to keep or cancel the running backtest before another strategy is shown, or `null` while none is asked.
+    public let switchDialog: NenSwitchDialogModel?
+    /// The five tabs in display order.
+    public let tabs: [NenStrategyTabModel]
+    /// Title of the panel in the list view.
     public let title: String
+    /// Which view shows.
+    public let view: NenStrategyPanelView
 
-    public init(buttons: [NenButtonModel], hint: String? = nil, isError: Bool, isLayoutButtonShown: Bool? = nil, isStrategiesButtonShown: Bool, listsToolbarEntries: Bool, open: Bool, runStatus: NenRunStatus, sections: [NenSection], showsReport: Bool, statusLine: String? = nil, title: String) {
-        self.buttons = buttons
-        self.hint = hint
+    public init(activeTab: NenStrategyTab, closeLabel: String, deleteDialog: NenDeleteDialogModel? = nil, header: NenStrategyHeaderModel? = nil, isError: Bool, isLayoutButtonShown: Bool? = nil, isStrategiesButtonShown: Bool, list: NenStrategyListModel, listsCustomIndicators: Bool, listsStrategiesButton: Bool, monteCarlo: NenStrategyMonteCarloTab, open: Bool, results: NenStrategyResultsTab, runStatus: NenRunStatus, settings: NenStrategySettingsTab, showsReport: Bool, statusLine: String? = nil, sweep: NenStrategySweepTab, switchDialog: NenSwitchDialogModel? = nil, tabs: [NenStrategyTabModel], title: String, view: NenStrategyPanelView) {
+        self.activeTab = activeTab
+        self.closeLabel = closeLabel
+        self.deleteDialog = deleteDialog
+        self.header = header
         self.isError = isError
         self.isLayoutButtonShown = isLayoutButtonShown
         self.isStrategiesButtonShown = isStrategiesButtonShown
-        self.listsToolbarEntries = listsToolbarEntries
+        self.list = list
+        self.listsCustomIndicators = listsCustomIndicators
+        self.listsStrategiesButton = listsStrategiesButton
+        self.monteCarlo = monteCarlo
         self.open = open
+        self.results = results
         self.runStatus = runStatus
-        self.sections = sections
+        self.settings = settings
         self.showsReport = showsReport
         self.statusLine = statusLine
+        self.sweep = sweep
+        self.switchDialog = switchDialog
+        self.tabs = tabs
         self.title = title
+        self.view = view
     }
 }
 
@@ -1341,6 +1973,41 @@ public struct NenSweepAxis: Codable, Equatable, Sendable {
         self.from = from
         self.step = step
         self.to = to
+    }
+}
+
+/// The check a sweep ran against overfitting.
+public enum NenSweepGuard: String, Codable, Equatable, Sendable, CaseIterable {
+    /// No check.
+    case none
+    /// The last part of the bars is held out and each row is checked on it.
+    case outOfSample
+    /// Windows that pick in sample and check the next range out of sample.
+    case walkForward
+}
+
+/// The ranked rows of a finished sweep, as the Strategy panel's Sweep tab lists them.
+public struct NenSweepRanking: Codable, Equatable, Sendable {
+    /// Header of each cell column, in cell order.
+    public let columns: [String]
+    /// The check the sweep ran.
+    public let `guard`: NenSweepGuard
+    /// Display label of the metric the rows are ranked by.
+    public let metricLabel: String
+    /// How much of the bars the out-of-sample range holds, in percent; `null` without one.
+    public let outOfSamplePercent: Int?
+    /// Every ranked combination, best first.
+    public let rows: [NenRankedSweepRow]
+    /// How the sweep searched, or `null` when it did not say.
+    public let search: NenSweepSearch?
+
+    public init(columns: [String], `guard`: NenSweepGuard, metricLabel: String, outOfSamplePercent: Int? = nil, rows: [NenRankedSweepRow], search: NenSweepSearch? = nil) {
+        self.columns = columns
+        self.`guard` = `guard`
+        self.metricLabel = metricLabel
+        self.outOfSamplePercent = outOfSamplePercent
+        self.rows = rows
+        self.search = search
     }
 }
 
@@ -1462,6 +2129,25 @@ public struct NenSweepWindow: Codable, Equatable, Sendable {
         self.inSampleTo = inSampleTo
         self.outOfSampleFrom = outOfSampleFrom
         self.outOfSampleTo = outOfSampleTo
+    }
+}
+
+/// The dialog that asks whether a running backtest stays when another strategy is picked.
+public struct NenSwitchDialogModel: Codable, Equatable, Sendable {
+    /// The question under the title.
+    public let body: String
+    /// Cancel it and Keep it running; a press sends the button id as the `press` action.
+    public let buttons: [NenButtonModel]
+    /// Percent done of the running backtest, or `null` before it reports any.
+    public let percent: Int?
+    /// Title of the dialog.
+    public let title: String
+
+    public init(body: String, buttons: [NenButtonModel], percent: Int? = nil, title: String) {
+        self.body = body
+        self.buttons = buttons
+        self.percent = percent
+        self.title = title
     }
 }
 
@@ -2017,32 +2703,70 @@ public enum NenLayoutAction: Encodable, Equatable, Sendable {
 
 /// An action a host sends to the strategyTester store.
 public enum NenStrategyTesterAction: Encodable, Equatable, Sendable {
-    /// Sets whether the tester starts open and whether picking a strategy opens it.
-    case configure(openOnStrategyPick: Bool? = nil, toolbarEntries: Bool? = nil, visible: Bool? = nil)
-    /// Opens or closes the tester.
+    /// Sets whether the panel starts open and which toolbar entries are listed.
+    case configure(customIndicators: Bool? = nil, runIdPrefix: String? = nil, strategiesButton: Bool? = nil, visible: Bool? = nil)
+    /// Opens or closes the panel.
     case setOpen(open: Bool)
     /// Reports the timestamps in milliseconds of the first and last bar the chart has loaded; `null` for none.
     case setBars(first: Double? = nil, last: Double? = nil)
-    /// Tells the tester the chart is a cell of a layout; `isShown` says whether the licence grants several charts, which lists the toolbar's Layout button.
+    /// Tells the panel the chart is a cell of a layout; `isShown` says whether the licence grants several charts, which lists the toolbar's Layout button.
     case setLayoutButtonShown(isShown: Bool)
     /// Names the chart strategies that have a report of their own.
     case setReportedStrategies(names: [String])
     /// Answers the `strategySweep` event with the sweep axes a strategy suggests; `null` when loading them failed.
     case strategySweep(axes: [String: NenSweepAxis]? = nil, name: String)
-    /// Gives the Pine source of a custom strategy.
-    case strategySource(name: String, source: String)
-    /// Chooses a row, Edit action or footer action of the dialog's Strategies tab by its id.
-    case chooseStrategyItem(id: String)
-    /// Opens the chart contents dialog on its Strategies tab.
-    case openStrategies
-    /// Reports that a new custom strategy was saved under `name`.
+    /// Gives the ranked rows of a sweep that finished, for the Sweep tab's result. The glue sends it when the results panel's model holds a finished sweep, so no host sends it; the rows go to the strategy on the chart.
+    case setSweepRanking(ranking: NenSweepRanking)
+    /// Gives the Pine source of a user strategy and who saved it last.
+    case strategySource(name: String, savedAtMs: Double? = nil, savedBy: NenScriptSaver? = nil, source: String)
+    /// Gives the backtest properties a user script's own `strategy()` call sets, which the Settings tab shows in grey as the defaults. Properties by key (`initial_capital`, `default_qty_type`, ...), as the rows hold them, with `currency` for the unit. A script that sent none shows the engine's defaults.
+    case strategyDefaults(name: String, settings: [String: NenJSON])
+    /// Tells the tester a custom strategy is gone, removed or renamed away, so it is no longer a custom one.
+    case strategyRemoved(name: String)
+    /// Picks strategy `name` from the list: it becomes the chart's strategy and the panel shows its tabs. While another strategy's backtest runs, the keep-or-cancel dialog asks first. A user script's editor opens on the Code tab.
+    case pickStrategy(name: String)
+    /// Opens or closes the picker dropdown of the header.
+    case setPickerOpen(isOpen: Bool)
+    /// Sets the text of the list's search field.
+    case setListSearch(text: String)
+    /// Shows a tab of the Strategy panel. The Code tab of a built-in strategy shows the Results tab instead.
+    case selectTab(tab: NenStrategyTab)
+    /// Starts a new strategy: the Code tab opens an editor on `//@version=6` and `strategy("New strategy 2")`, numbered to the next free name, and the strategy exists only after Save and run.
+    case newStrategy(clock: NenHostClock)
+    /// Gives the host's clock. The host sends it whenever the panel opens or refreshes: it words "2 h ago" in the list and the time of a finished run.
+    case setClock(clock: NenHostClock)
+    /// Tells the panel whether the Code tab's editor holds text that was not saved. Save and run saves first while it does, and any change clears a pending Save and run. The Pine inputs editor raises it when its text differs from the saved script, so no host sends it.
+    case setCodeDirty(isDirty: Bool)
+    /// Reports that the strategy `name` was saved. A pending Save and run now runs the backtest, and the Code tab's editor opens on the saved script.
+    case strategySaved(name: String)
+    /// Opens the question that asks whether to delete the shown strategy; ignored unless it is a saved user script.
+    case askDelete
+    /// Reports how many closed trades the finished run `id` produced; the Monte Carlo tab words it.
+    case runTrades(closedTrades: Int, id: String)
+    /// Gives the time and bar count of a finished backtest of strategy `name` that did not run in this page, such as one the workspace saved. The panel treats the run as made with the current settings. Only the host that loads a saved run knows its time, so the host sends it together with `showSavedBacktest`.
+    case setRunInfo(bars: Int? = nil, closedTrades: Int? = nil, name: String, ranAtMs: Double, ranOn: NenRanOnChart? = nil)
+    /// Writes the input values of a sweep row into the Settings tab and reruns the backtest.
+    case applySweep(inputs: [String: NenControlValue])
+    /// Reports that a new user strategy was saved under `name`: it is shown on the chart.
     case newStrategySaved(name: String)
     /// Changes the control of a row; `null` clears it.
     case setRow(id: String, value: NenControlValue? = nil)
     /// Presses a button by its id.
     case press(id: String)
-    /// Shows the backtest run `id` in the tester and opens it.
-    case showBacktestRun(id: String)
+    /// Fills the Settings rows with the settings a run used; a row the run left out goes back to its default.
+    case useRunSettings(settings: [String: NenJSON])
+    /// Shows the backtest run `id` in the tester and opens it, and opens `strategy` in the panel when given.
+    case showBacktestRun(id: String, strategy: String? = nil, testerId: String? = nil)
+    /// Shows the saved backtest of the strategy the panel shows in the tester and opens it, without a run; the host sets the results panel's state with `setState`.
+    case showSavedBacktest
+    /// Loads the settings a host kept for strategy `name`, replacing the tester's; raises no `strategySettingsChange` event.
+    case loadStrategySettings(name: String, settings: NenStrategySettings)
+    /// Shows the backtest of strategy `name` that runs in another page of the workspace; nothing runs here. A status other than `running` clears it.
+    case showRemoteRun(kind: NenRunKind, name: String, percent: Int? = nil, status: NenRunStatus)
+    /// Cancels this page's own run of strategy `name`; a host dispatches it on the page that computes the run when another page raised `cancelStrategyRun`.
+    case cancelStrategyRun(name: String)
+    /// Closes the keep-or-cancel dialog and switches nothing.
+    case dismissSwitch
     /// Reports how far run `id` has got.
     case runProgress(done: Double, id: String, total: Double)
     /// Reports that run `id` produced its report.
@@ -2060,8 +2784,9 @@ public enum NenStrategyTesterAction: Encodable, Equatable, Sendable {
     }
 
     private enum ArgKeys: String, CodingKey {
-        case openOnStrategyPick
-        case toolbarEntries
+        case customIndicators
+        case runIdPrefix
+        case strategiesButton
         case visible
         case open
         case first
@@ -2070,9 +2795,28 @@ public enum NenStrategyTesterAction: Encodable, Equatable, Sendable {
         case names
         case axes
         case name
+        case ranking
+        case savedAtMs
+        case savedBy
         case source
+        case settings
+        case isOpen
+        case text
+        case tab
+        case clock
+        case isDirty
+        case closedTrades
         case id
+        case bars
+        case ranAtMs
+        case ranOn
+        case inputs
         case value
+        case strategy
+        case testerId
+        case kind
+        case percent
+        case status
         case done
         case total
         case message
@@ -2081,11 +2825,12 @@ public enum NenStrategyTesterAction: Encodable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .configure(let openOnStrategyPick, let toolbarEntries, let visible):
+        case .configure(let customIndicators, let runIdPrefix, let strategiesButton, let visible):
             try c.encode("configure", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
-            try args.encodeIfPresent(openOnStrategyPick, forKey: .openOnStrategyPick)
-            try args.encodeIfPresent(toolbarEntries, forKey: .toolbarEntries)
+            try args.encodeIfPresent(customIndicators, forKey: .customIndicators)
+            try args.encodeIfPresent(runIdPrefix, forKey: .runIdPrefix)
+            try args.encodeIfPresent(strategiesButton, forKey: .strategiesButton)
             try args.encodeIfPresent(visible, forKey: .visible)
         case .setOpen(let open):
             try c.encode("setOpen", forKey: .action)
@@ -2109,17 +2854,77 @@ public enum NenStrategyTesterAction: Encodable, Equatable, Sendable {
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
             try args.encodeIfPresent(axes, forKey: .axes)
             try args.encode(name, forKey: .name)
-        case .strategySource(let name, let source):
+        case .setSweepRanking(let ranking):
+            try c.encode("setSweepRanking", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(ranking, forKey: .ranking)
+        case .strategySource(let name, let savedAtMs, let savedBy, let source):
             try c.encode("strategySource", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
             try args.encode(name, forKey: .name)
+            try args.encodeIfPresent(savedAtMs, forKey: .savedAtMs)
+            try args.encodeIfPresent(savedBy, forKey: .savedBy)
             try args.encode(source, forKey: .source)
-        case .chooseStrategyItem(let id):
-            try c.encode("chooseStrategyItem", forKey: .action)
+        case .strategyDefaults(let name, let settings):
+            try c.encode("strategyDefaults", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(name, forKey: .name)
+            try args.encode(settings, forKey: .settings)
+        case .strategyRemoved(let name):
+            try c.encode("strategyRemoved", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(name, forKey: .name)
+        case .pickStrategy(let name):
+            try c.encode("pickStrategy", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(name, forKey: .name)
+        case .setPickerOpen(let isOpen):
+            try c.encode("setPickerOpen", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(isOpen, forKey: .isOpen)
+        case .setListSearch(let text):
+            try c.encode("setListSearch", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(text, forKey: .text)
+        case .selectTab(let tab):
+            try c.encode("selectTab", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(tab, forKey: .tab)
+        case .newStrategy(let clock):
+            try c.encode("newStrategy", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(clock, forKey: .clock)
+        case .setClock(let clock):
+            try c.encode("setClock", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(clock, forKey: .clock)
+        case .setCodeDirty(let isDirty):
+            try c.encode("setCodeDirty", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(isDirty, forKey: .isDirty)
+        case .strategySaved(let name):
+            try c.encode("strategySaved", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(name, forKey: .name)
+        case .askDelete:
+            try c.encode("askDelete", forKey: .action)
+        case .runTrades(let closedTrades, let id):
+            try c.encode("runTrades", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(closedTrades, forKey: .closedTrades)
             try args.encode(id, forKey: .id)
-        case .openStrategies:
-            try c.encode("openStrategies", forKey: .action)
+        case .setRunInfo(let bars, let closedTrades, let name, let ranAtMs, let ranOn):
+            try c.encode("setRunInfo", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encodeIfPresent(bars, forKey: .bars)
+            try args.encodeIfPresent(closedTrades, forKey: .closedTrades)
+            try args.encode(name, forKey: .name)
+            try args.encode(ranAtMs, forKey: .ranAtMs)
+            try args.encodeIfPresent(ranOn, forKey: .ranOn)
+        case .applySweep(let inputs):
+            try c.encode("applySweep", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(inputs, forKey: .inputs)
         case .newStrategySaved(let name):
             try c.encode("newStrategySaved", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
@@ -2133,10 +2938,36 @@ public enum NenStrategyTesterAction: Encodable, Equatable, Sendable {
             try c.encode("press", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
             try args.encode(id, forKey: .id)
-        case .showBacktestRun(let id):
+        case .useRunSettings(let settings):
+            try c.encode("useRunSettings", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(settings, forKey: .settings)
+        case .showBacktestRun(let id, let strategy, let testerId):
             try c.encode("showBacktestRun", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
             try args.encode(id, forKey: .id)
+            try args.encodeIfPresent(strategy, forKey: .strategy)
+            try args.encodeIfPresent(testerId, forKey: .testerId)
+        case .showSavedBacktest:
+            try c.encode("showSavedBacktest", forKey: .action)
+        case .loadStrategySettings(let name, let settings):
+            try c.encode("loadStrategySettings", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(name, forKey: .name)
+            try args.encode(settings, forKey: .settings)
+        case .showRemoteRun(let kind, let name, let percent, let status):
+            try c.encode("showRemoteRun", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(kind, forKey: .kind)
+            try args.encode(name, forKey: .name)
+            try args.encodeIfPresent(percent, forKey: .percent)
+            try args.encode(status, forKey: .status)
+        case .cancelStrategyRun(let name):
+            try c.encode("cancelStrategyRun", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(name, forKey: .name)
+        case .dismissSwitch:
+            try c.encode("dismissSwitch", forKey: .action)
         case .runProgress(let done, let id, let total):
             try c.encode("runProgress", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
@@ -2338,14 +3169,20 @@ public enum NenPineInputsAction: Encodable, Equatable, Sendable {
     case save
     /// Closes the panel and drops values that were not saved.
     case cancel
-    /// Opens the script editor on a saved script, or on an empty draft when `name` is `null`. A name that is not in the saved list leaves the editor closed.
-    case openScript(kind: NenScriptKind, name: String? = nil)
+    /// Opens the script editor on a saved script, or on a draft when `name` is `null`. A name that is not in the saved list leaves the editor closed.
+    case openScript(isReadOnly: Bool = false, kind: NenScriptKind, name: String? = nil, source: String? = nil)
     /// Replaces the text of the script and clears its errors.
     case editSource(source: String)
     /// Asks the host to check the text without saving it.
     case checkScript
-    /// Checks the text, then registers and saves the script under its name, or under a generated name when it is new. On success the editor closes, a saved indicator is added to the chart and a saved strategy replaces the strategy on the chart. Ignored while busy.
-    case saveScript
+    /// Checks the text, then registers and saves the script under the title in its `strategy()` or `indicator()` call. A new script whose title another script or a catalogue entry already has is refused with "A strategy named Swing exists" or "An indicator named Swing exists". An opened script whose title changed is renamed: the old name is unregistered and leaves the saved list, indicators of the old name on the chart move to the new name, and a saved strategy replaces the strategy on the chart. While the saved script differs from the text the editor opened, nothing is saved and the editor shows "Swing changed since you opened it" with `is_changed` set and `changed_body` holding the dialog text. On success the editor closes and a saved indicator is added to the chart. Ignored while busy.
+    case saveScript(clock: NenHostClock)
+    /// Saves the editor text over the version that changed since the editor opened it. Ignored while busy.
+    case replaceScript
+    /// Closes the changed-script dialog without saving or reloading. The editor text stays, and the next `saveScript` shows the dialog again while the newer version still differs.
+    case dismissChanged
+    /// Drops the editor text and shows the version that changed since the editor opened it. Ignored while busy.
+    case reloadScript
     /// Removes the edited script from the chart, the registry and the saved list, then closes the editor. Ignored for an unsaved script and while busy.
     case removeScript
     /// Closes the editor and drops its text. Ignored while busy.
@@ -2353,7 +3190,7 @@ public enum NenPineInputsAction: Encodable, Equatable, Sendable {
     /// Supplies the saved scripts of a kind, as loaded by the host; the store has each one checked and asks the host to register those that pass.
     case loadScripts(kind: NenScriptKind, scripts: [NenScript])
     /// Answers a `checkPine` with the errors found in `source`.
-    case pineChecked(errors: [NenScriptError], isStrategy: Bool? = nil, source: String)
+    case pineChecked(errors: [NenScriptError], isStrategy: Bool? = nil, source: String, title: String? = nil)
     /// Answers `saveScripts`: the list is persisted.
     case scriptsSaved
     /// Answers `saveScripts`: persisting failed.
@@ -2370,12 +3207,15 @@ public enum NenPineInputsAction: Encodable, Equatable, Sendable {
         case indicatorId
         case row
         case value
+        case isReadOnly
         case kind
         case name
         case source
+        case clock
         case scripts
         case errors
         case isStrategy
+        case title
         case message
     }
 
@@ -2395,19 +3235,29 @@ public enum NenPineInputsAction: Encodable, Equatable, Sendable {
             try c.encode("save", forKey: .action)
         case .cancel:
             try c.encode("cancel", forKey: .action)
-        case .openScript(let kind, let name):
+        case .openScript(let isReadOnly, let kind, let name, let source):
             try c.encode("openScript", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(isReadOnly, forKey: .isReadOnly)
             try args.encode(kind, forKey: .kind)
             try args.encodeIfPresent(name, forKey: .name)
+            try args.encodeIfPresent(source, forKey: .source)
         case .editSource(let source):
             try c.encode("editSource", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
             try args.encode(source, forKey: .source)
         case .checkScript:
             try c.encode("checkScript", forKey: .action)
-        case .saveScript:
+        case .saveScript(let clock):
             try c.encode("saveScript", forKey: .action)
+            var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
+            try args.encode(clock, forKey: .clock)
+        case .replaceScript:
+            try c.encode("replaceScript", forKey: .action)
+        case .dismissChanged:
+            try c.encode("dismissChanged", forKey: .action)
+        case .reloadScript:
+            try c.encode("reloadScript", forKey: .action)
         case .removeScript:
             try c.encode("removeScript", forKey: .action)
         case .closeScript:
@@ -2417,12 +3267,13 @@ public enum NenPineInputsAction: Encodable, Equatable, Sendable {
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
             try args.encode(kind, forKey: .kind)
             try args.encode(scripts, forKey: .scripts)
-        case .pineChecked(let errors, let isStrategy, let source):
+        case .pineChecked(let errors, let isStrategy, let source, let title):
             try c.encode("pineChecked", forKey: .action)
             var args = c.nestedContainer(keyedBy: ArgKeys.self, forKey: .args)
             try args.encode(errors, forKey: .errors)
             try args.encodeIfPresent(isStrategy, forKey: .isStrategy)
             try args.encode(source, forKey: .source)
+            try args.encodeIfPresent(title, forKey: .title)
         case .scriptsSaved:
             try c.encode("scriptsSaved", forKey: .action)
         case .scriptsSaveFailed(let message):
